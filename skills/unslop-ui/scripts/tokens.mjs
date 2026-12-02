@@ -27,6 +27,11 @@ const files = targets.flatMap((t) => {
 
 const TW_COLORS = "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
 const NEUTRAL_FAMILIES = new Set(["slate", "gray", "zinc", "neutral", "stone"]);
+// font-normal and font-weight: 400 are one weight, so both count under the number.
+// Relative and inherited values (bolder, inherit, var(--w)) and @font-face ranges name no weight.
+const WEIGHTS = { thin: "100", extralight: "200", light: "300", normal: "400", medium: "500", semibold: "600", bold: "700", extrabold: "800", black: "900" };
+const weightOf = (value) => (/^\d{3,4}$/.test(value) ? value : value === "normal" || value === "bold" ? WEIGHTS[value] : null);
+const WEIGHT_BUDGET = 3;
 const categories = {
   colors: new Map(), neutrals: new Map(), radii: new Map(), shadows: new Map(), fontFamilies: new Map(),
   fontSizes: new Map(), fontWeights: new Map(), zIndex: new Map(), opacities: new Map(), arbitrary: new Map(),
@@ -106,8 +111,11 @@ for (const file of files) {
     for (const m of line.matchAll(/font-size\s*:\s*([^;}"']+)/g)) bump("fontSizes", m[1], file);
     for (const m of line.matchAll(/(?<![\w-])text-(xs|sm|base|lg|xl|[2-9]xl|\[[\d.]+(?:px|rem|em)\])(?![\w-])/g)) bump("fontSizes", m[0], file);
 
-    for (const m of line.matchAll(/font-weight\s*:\s*([^;}"']+)/g)) bump("fontWeights", m[1], file);
-    for (const m of line.matchAll(/(?<![\w-])font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/g)) bump("fontWeights", m[0], file);
+    for (const m of line.matchAll(/font-weight\s*:\s*([^;}"']+)/g)) {
+      const weight = weightOf(m[1].replace(/!important/, "").trim());
+      if (weight) bump("fontWeights", weight, file);
+    }
+    for (const m of line.matchAll(/(?<![\w-])font-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b/g)) bump("fontWeights", WEIGHTS[m[1]], file);
 
     for (const m of line.matchAll(/z-index\s*:\s*(-?\d+)/g)) bump("zIndex", m[1], file);
     for (const m of line.matchAll(/(?<![\w-])-?z-(\d+|\[-?\d+\])(?![\w-])/g)) bump("zIndex", m[0], file);
@@ -129,6 +137,7 @@ const report = Object.fromEntries(Object.entries(categories).map(([k, v]) => [k,
 report.cssVariables = { defined: varsDefined.size, used: varsUsed.size, unused: unusedVars };
 report.rawColorsOutsideVariableDefinitions = rawColorsOutsideVars;
 report.motion = { animatedFiles: [...animatedFiles], reducedMotionFiles: [...reducedMotionFiles] };
+report.fontWeightBudget = { limit: WEIGHT_BUDGET, over: report.fontWeights.length > WEIGHT_BUDGET };
 report.filesScanned = files.length;
 
 // One branch per format: exit() after printing can drop the end of a large --json output on a pipe.
@@ -143,7 +152,8 @@ if (json) {
   console.log(`Scanned ${files.length} UI files.\n`);
   for (const [key, label] of Object.entries(LABELS)) {
     const rows = report[key];
-    console.log(`${label}: ${rows.length} distinct`);
+    const overBudget = key === "fontWeights" && report.fontWeightBudget.over ? `, over the budget of ${WEIGHT_BUDGET} (ui-39)` : "";
+    console.log(`${label}: ${rows.length} distinct${overBudget}`);
     for (const r of rows.slice(0, TOP)) {
       const where = r.files.slice(0, 3).join(", ") + (r.files.length > 3 ? `, +${r.files.length - 3} more` : "");
       console.log(`  ${r.value}  x${r.count}  (${where})`);

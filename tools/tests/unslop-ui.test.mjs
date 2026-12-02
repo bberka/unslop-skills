@@ -53,6 +53,19 @@ test("ui tokens.mjs counts sprawl, unused variables, and reduced-motion coverage
   assert.deepEqual(report.motion.reducedMotionFiles, ["Clean.tsx"]);
 });
 
+test("ui tokens.mjs counts one weight per number and marks a count above three", () => {
+  const dir = mkdtempSync(join(tmpdir(), "unslop-weights-"));
+  writeFileSync(join(dir, "page.css"), "@font-face{font-weight:100 900}\n.a{font-weight:400}\n.b{font-weight:bold !important}\n.c{font-weight:inherit}\n.d{font-weight:var(--w)}\n");
+  writeFileSync(join(dir, "Card.tsx"), '<p className="font-normal">a</p>\n<b className="font-bold">b</b>\n<i className="font-medium">c</i>\n');
+  const run = (...args) => execFileSync("node", [script("unslop-ui", "tokens.mjs"), ...args, "."], { cwd: dir, encoding: "utf8" });
+  const three = JSON.parse(run("--json"));
+  assert.deepEqual(three.fontWeights.map((w) => w.value).sort(), ["400", "500", "700"]);
+  assert.equal(three.fontWeightBudget.over, false);
+  writeFileSync(join(dir, "Hero.tsx"), '<h1 className="font-semibold">d</h1>\n');
+  assert.equal(JSON.parse(run("--json")).fontWeightBudget.over, true);
+  assert.match(run(), /Font weights: 4 distinct, over the budget of 3 \(ui-39\)/);
+});
+
 test("unslop-ui: ui-25 counts hairlines, menu separators, and side borders, and leaves a header and footer alone", () => {
   const dir = mkdtempSync(join(tmpdir(), "unslop-div-"));
   writeFileSync(join(dir, "Rules.tsx"), '<div>\n<div className="h-px w-full bg-border" />\n<DropdownMenuSeparator />\n<span>|</span>\n<BreadcrumbSeparator />\n</div>\n');
