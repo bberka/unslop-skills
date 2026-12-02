@@ -48,11 +48,11 @@ for (const p of paths) if (!existsSync(p)) fail(`no such path: ${p}`);
 
 const GROUPS = {
   tests: ["unslop-tests"],
-  code: ["unslop-typescript", "unslop-csharp", "unslop-ui"],
+  code: ["unslop-typescript", "unslop-csharp", "unslop-go", "unslop-rust", "unslop-ui"],
   docs: ["unslop-text"],
   commits: ["unslop-git"],
 };
-const ENTRY = ["unslop-tests", "unslop-typescript", "unslop-csharp", "unslop-ui", "unslop-text", "unslop-git"];
+const ENTRY = ["unslop-tests", "unslop-typescript", "unslop-csharp", "unslop-go", "unslop-rust", "unslop-ui", "unslop-text", "unslop-git"];
 let picked = null;
 if (passesArg !== null) {
   picked = new Set();
@@ -150,6 +150,10 @@ const testFiles = new Set(files.filter(isTest));
 const TEST = { test: (f) => testFiles.has(f) };
 const sourceJs = files.filter((f) => /\.(?:[cm]?tsx?|[cm]?jsx?)$/i.test(f) && !/\.d\.[cm]?ts$/.test(f) && !TEST.test(f) && !/(?:^|\/)[\w.-]+\.config\.[cm]?[jt]s$/.test(f));
 const sourceCs = files.filter((f) => /\.cs$/i.test(f) && !TEST.test(f));
+const sourceGo = files.filter((f) => /\.go$/.test(f) && !TEST.test(f) && !/(?:^|\/)(?:vendor|testdata)\//.test(f));
+// Rust keeps unit tests inside the source file, so unslop-rust skips them itself. Integration
+// tests, benches, and build scripts are not shipped code, and no test skill covers them yet.
+const sourceRs = files.filter((f) => /\.rs$/.test(f) && !/(?:^|\/)(?:tests|benches|fuzz|target)\/|(?:^|\/)build\.rs$/.test(f));
 const tests = files.filter((f) => TEST.test(f));
 // Changelogs are skipped for the same reason unslop-text's scanner skips them: release tooling writes them.
 const docs = files.filter((f) => /\.(?:md|mdx|markdown|txt|rst|adoc)$/i.test(f) && !/(?:^|\/)(?:LICENSE|NOTICE|THIRD[-_]PARTY|CHANGELOG|CHANGES|HISTORY|RELEASE[-_]?NOTES)/i.test(f) && !/(?:^|\/)(?:changelogs?|release[-_]?notes|\.changeset)\//i.test(f));
@@ -190,6 +194,8 @@ step("unslop-typescript", sourceJs.length > 0,
   `${sourceJs.length} TS/JS source files` + (usesReact ? `, continues into unslop-react (${reactFiles.length} React files) and then unslop-ui` : ", no React in scope"),
   "no TS/JS source files in scope");
 step("unslop-csharp", sourceCs.length > 0, `${sourceCs.length} C# source files`, "no C# source files in scope");
+step("unslop-go", sourceGo.length > 0, `${sourceGo.length} Go source files`, "no Go source files in scope");
+step("unslop-rust", sourceRs.length > 0, `${sourceRs.length} Rust source files`, "no Rust source files in scope");
 step("unslop-ui", uiFiles.length > 0 && !usesReact, `${uiFiles.length} UI files, no React, so it runs on its own`,
   uiFiles.length === 0 ? "no UI files in scope" : "covered by unslop-react through unslop-typescript");
 step("unslop-text", docs.length > 0, `${docs.length} docs`, "no docs in scope");
@@ -211,6 +217,8 @@ const detected = {
   typescript: { files: sourceJs.length, byExt: byExt(sourceJs, ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]) },
   react: { uses: usesReact, files: reactFiles.length },
   csharp: { files: sourceCs.length, projects: count(files, /\.(?:csproj|sln|slnx)$/i) },
+  go: { files: sourceGo.length, modules: count(files, /(?:^|\/)go\.mod$/) },
+  rust: { files: sourceRs.length, crates: count(files, /(?:^|\/)Cargo\.toml$/) },
   ui: { files: uiFiles.length, byExt: byExt(uiFiles, ["css", "scss", "less", "html", "vue", "svelte", "astro", "razor", "cshtml", "tsx", "jsx"]) },
   text: { files: docs.length },
   git: { repo: isGit, branch, defaultBranch },
@@ -230,6 +238,8 @@ if (asking) {
   console.log(`  typescript  ${sourceJs.length} source files ${JSON.stringify(detected.typescript.byExt)}`);
   console.log(`  react       ${usesReact ? `${reactFiles.length} files` : "none"}`);
   console.log(`  csharp      ${sourceCs.length} source files, ${detected.csharp.projects} project/solution files`);
+  console.log(`  go          ${sourceGo.length} source files, ${detected.go.modules} modules`);
+  console.log(`  rust        ${sourceRs.length} source files, ${detected.rust.crates} crates`);
   console.log(`  ui          ${uiFiles.length} files ${JSON.stringify(detected.ui.byExt)}`);
   console.log(`  text        ${docs.length} docs`);
   console.log("\nRun order:");
@@ -367,6 +377,8 @@ function survey() {
   const code = [];
   if (sourceJs.length) code.push(`unslop-typescript on ${sourceJs.length} TS/JS files${usesReact ? ", then unslop-react and unslop-ui" : ""}`);
   if (sourceCs.length) code.push(`unslop-csharp on ${sourceCs.length} C# files`);
+  if (sourceGo.length) code.push(`unslop-go on ${sourceGo.length} Go files`);
+  if (sourceRs.length) code.push(`unslop-rust on ${sourceRs.length} Rust files`);
   if (uiFiles.length && !usesReact) code.push(`unslop-ui on ${uiFiles.length} UI files`);
   if (code.length) passes.push({ label: "Code", description: `${code.join("; ")}.`, answer: { passes: ["code"] } });
   if (docs.length) passes.push({ label: "Docs", description: `unslop-text on ${docs.length} docs.`, answer: { passes: ["docs"] } });
@@ -393,7 +405,7 @@ function survey() {
     survey: {
       scope,
       git: { repo: isGit, branch, defaultBranch, dirty, branchChanges, range, commits },
-      counts: { tests: tests.length, typescript: sourceJs.length, react: reactFiles.length, csharp: sourceCs.length, ui: uiFiles.length, docs: docs.length },
+      counts: { tests: tests.length, typescript: sourceJs.length, react: reactFiles.length, csharp: sourceCs.length, go: sourceGo.length, rust: sourceRs.length, ui: uiFiles.length, docs: docs.length },
       areas: areas.slice(0, 8),
       protected: protectedList.map((d) => ({ path: d, source: protectedDirs.get(d) })),
       releaseRecords: recordDirs,

@@ -51,6 +51,28 @@ test("all detect.mjs only plans skills that have files inside a folder or file s
   assert.equal(reason(out, "unslop-ui"), "no UI files in scope");
 });
 
+test("all detect.mjs plans Go and Rust passes from source files, leaving their tests out of the count", () => {
+  const { dir, git, put } = mixedRepo();
+  put("svc/go.mod", "module example.org/svc\n\ngo 1.23\n");
+  put("svc/order/store.go", "package order\n");
+  put("svc/order/store_test.go", "package order\n\nfunc TestStore(t *testing.T) {}\n");
+  put("svc/vendor/dep/dep.go", "package dep\n");
+  put("cli/Cargo.toml", "[package]\nname = \"cli\"\n");
+  put("cli/src/main.rs", "fn main() {}\n");
+  put("cli/tests/smoke.rs", "#[test]\nfn runs() {}\n");
+  put("cli/build.rs", "fn main() {}\n");
+  git("add", ".");
+  let out = detect([], dir);
+  assert.deepEqual(planned(out), ["unslop-tests", "unslop-typescript", "unslop-csharp", "unslop-go", "unslop-rust", "unslop-text", "unslop-git"]);
+  assert.deepEqual(out.detected.go, { files: 1, modules: 1 });
+  assert.deepEqual(out.detected.rust, { files: 1, crates: 1 });
+  out = detect([join(dir, "cli")]);
+  assert.deepEqual(planned(out), ["unslop-rust"]);
+  assert.equal(reason(out, "unslop-go"), "no Go source files in scope");
+  out = detect(["--passes", "go", join(dir, "svc")], dir);
+  assert.deepEqual(planned(out), ["unslop-go"]);
+});
+
 test("all detect.mjs --changed scopes to the branch's changed files", () => {
   const { dir, git, put } = mixedRepo();
   git("checkout", "-q", "-b", "feature");
