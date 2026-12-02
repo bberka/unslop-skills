@@ -1,7 +1,7 @@
 {
   "name": "unslop-skills",
   "private": true,
-  "description": "Agent skills that find and remove AI slop from text, UI, commits, tests, and TypeScript, React, and C# code.",
+  "description": "Agent skills that find and remove AI slop from text, UI, commits, tests, and TypeScript, React, C#, Go, and Rust code.",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {

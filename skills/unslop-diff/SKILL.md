@@ -20,7 +20,7 @@ A diff run judges the lines a change added, not the files it touched. Slop that 
 4. **Prepare.** Run `node scripts/ledger.mjs start`. It snapshots the working tree, so earlier uncommitted work is not counted as this run's change. Unless the mode is report only, run typecheck, lint, and tests once as the baseline.
 5. **Passes.** Run each planned skill in order, one at a time, with the changed files as its scope, the baseline, the mode, the shared ledger, and these diff rules:
    - Every scanner takes `--diff=<base>`, as in `node scripts/scan.mjs --diff=<base>`. It scans only the changed files and keeps findings on added or changed lines; a new file counts in full.
-   - Tools with no `--diff` (`knip`, `jscpd`, `tokens.mjs`, `inventory.mjs`, `dead-code.mjs`): keep a finding only when it lands on a changed line or names something the diff added, such as a new export, component, or dependency.
+   - Tools with no `--diff` (`knip`, `jscpd`, `tokens.mjs`, `inventory.mjs`, `dead-code.mjs`, `go vet`, `staticcheck`, `cargo clippy`): keep a finding only when it lands on a changed line or names something the diff added, such as a new export, component, or dependency.
    - Fix only changed lines. An edit outside them is allowed when a fix needs it, such as migrating the callers of a wrapper the diff added. Record each such edit with the fix that needed it.
    - `unslop-git` runs only when `<base>..HEAD` has commits, and audits just those.
 6. **Verify.** Checks match the baseline. Each scanner run with `--diff=<base> --check` exits 0, or every hit left is a recorded keep. `node scripts/report.mjs` lists no file under "Changed with no ledger entry".

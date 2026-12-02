@@ -11,7 +11,7 @@ A test earns its place by going **red** when the behavior it names breaks. Slop 
 - They go red for the wrong reason: coupled to the implementation, or dependent on timing.
 - They repeat a stronger test.
 
-Each tell has a stable id (`tests-4`) in [TELLS.md](TELLS.md). Test code in every language is this skill's scope, including the C# test projects that `unslop-csharp` hands over.
+Each tell has a stable id (`tests-4`) in [TELLS.md](TELLS.md). Test code in every language is this skill's scope, including the C# test projects that `unslop-csharp` hands over and the `_test.go` files that `unslop-go` leaves alone.
 
 The **mutation check** settles any doubt. Break the code under test the way the test claims to guard against: flip a condition, return a constant, drop a call. Then run that one test. If it stays green, it can't go red. Revert the mutation every time.
 

@@ -10,6 +10,8 @@ Agent skills that find and remove AI slop: patterns that mark text, interfaces, 
 | `unslop-typescript` | TypeScript and JavaScript code | `scan.mjs` (plus `knip` and `jscpd` via `npx`) |
 | `unslop-react` | React components, hooks, near-duplicate components | `scan.mjs`, `inventory.mjs` |
 | `unslop-csharp` | C# and .NET code | `scan.mjs`, `dead-code.mjs` |
+| `unslop-go` | Go code | `scan.mjs` (plus `go vet`, `staticcheck`, and `go fix -diff`) |
+| `unslop-rust` | Rust code | `scan.mjs` (plus `cargo clippy`) |
 | `unslop-tests` | Test suites in JS/TS, C#, Python, and Go | `scan.mjs` |
 | `unslop-all` | Surveys the repo, asks what to cover, then runs the applicable skills one pass at a time | `detect.mjs` |
 | `unslop-diff` | A PR, a branch, or uncommitted work: runs the applicable skills on the changed lines only | `detect.mjs` |
@@ -21,6 +23,8 @@ unslop-all
 ├── unslop-tests
 ├── unslop-typescript ── unslop-react ── unslop-ui ── unslop-text (UI copy)
 ├── unslop-csharp
+├── unslop-go
+├── unslop-rust
 ├── unslop-ui            (only when the UI isn't React: Vue, Svelte, Razor, plain HTML/CSS)
 ├── unslop-text          (docs)
 └── unslop-git           (last, so it can also describe the passes)
@@ -47,7 +51,7 @@ npx skills add bberka/unslop-skills
 
 To install by hand, copy each folder under `skills/` into your agent's skills directory (`~/.agents/skills/`, `~/.claude/skills/`, or the project's `.claude/skills/`).
 
-Scripts need Node 20 or later, and `reword.mjs` needs git 2.38 or later. The language skills also use tools the project may already have: `npx knip` and `npx jscpd` for TypeScript, and the .NET SDK for C#.
+Scripts need Node 20 or later, and `reword.mjs` needs git 2.38 or later. The language skills also use tools the project may already have: `npx knip` and `npx jscpd` for TypeScript, the .NET SDK for C#, the Go toolchain for Go, and `cargo` with clippy for Rust.
 
 ## Using them
 

@@ -7,7 +7,7 @@ description: "Surveys a project, asks the user for scope, exclusions, passes, an
 
 For a PR, a branch, or uncommitted work alone, `unslop-diff` is the lighter path: it asks nothing and keeps to the changed lines. This skill orchestrates the others: it surveys the repo, asks the user what to cover and how changes should land, runs the skills that have files in that scope one at a time with a shared scope and baseline, and keeps each pass separate so any pass can be reviewed or reverted on its own. It writes no fixes itself.
 
-The skills it can run are `unslop-tests`, `unslop-typescript` (which continues into `unslop-react`, then `unslop-ui`), `unslop-csharp`, `unslop-ui`, `unslop-text`, and `unslop-git`. They live in sibling folders (`../unslop-<name>/`).
+The skills it can run are `unslop-tests`, `unslop-typescript` (which continues into `unslop-react`, then `unslop-ui`), `unslop-csharp`, `unslop-go`, `unslop-rust`, `unslop-ui`, `unslop-text`, and `unslop-git`. They live in sibling folders (`../unslop-<name>/`).
 
 ## Workflow
 
