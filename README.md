@@ -5,7 +5,7 @@ Agent skills that find and remove AI slop: patterns that mark text, interfaces, 
 | Skill | Covers | Scripts |
 | --- | --- | --- |
 | `unslop-text` | Docs, READMEs, posts, emails, code comments | `scan.mjs` |
-| `unslop-ui` | Interfaces, landing pages, mockups, screenshots, UI copy, charts and dashboards, and product decisions in app screens (as proposals) | `scan.mjs`, `tokens.mjs` (design-token inventory) |
+| `unslop-ui` | Diff-scoped UI, design tokens, copy, charts, and product tells; delegates full visual/mobile passes to [`unslop-anything`](https://github.com/erkamyaman/unslop-anything) when installed | `scan.mjs`, `tokens.mjs` (design-token inventory), lazy `reference/*.md` guides |
 | `unslop-git` | Writing new commit messages, auditing and rewording history | `lint-msg.mjs`, `reword.mjs` |
 | `unslop-typescript` | TypeScript and JavaScript code | `scan.mjs` (plus `knip` and `jscpd` via `npx`) |
 | `unslop-react` | React components, hooks, near-duplicate components | `scan.mjs`, `inventory.mjs` |
@@ -18,16 +18,18 @@ Agent skills that find and remove AI slop: patterns that mark text, interfaces, 
 
 ## How the skills call each other
 
+Only four entry skills stay always-loaded in model context (`unslop-all`, `unslop-diff`, `unslop-text`, `unslop-git`). The seven specialist skills (`unslop-tests`, `unslop-typescript`, `unslop-react`, `unslop-csharp`, `unslop-go`, `unslop-rust`, `unslop-ui`) set `disable-model-invocation: true`, so they load on demand via `unslop-all`, `unslop-diff`, or direct `/unslop-<name>` invocation.
+
 ```
-unslop-all
+unslop-all (Wave 1: disjoint passes run in parallel when subagents are available)
 ├── unslop-tests
-├── unslop-typescript ── unslop-react ── unslop-ui ── unslop-text (UI copy)
+├── unslop-typescript ── unslop-react ── unslop-ui / unslop-anything ── unslop-text (UI copy)
 ├── unslop-csharp
 ├── unslop-go
 ├── unslop-rust
-├── unslop-ui            (only when the UI isn't React: Vue, Svelte, Razor, plain HTML/CSS)
-├── unslop-text          (docs)
-└── unslop-git           (last, so it can also describe the passes)
+├── unslop-ui / unslop-anything (non-React UI: Vue, Svelte, Razor, HTML/CSS, native mobile)
+├── unslop-text                 (docs)
+└── unslop-git                  (Wave 2: last, so it can also describe the passes)
 ```
 
 `unslop-all` starts with a survey (`detect.mjs --questions`) and asks up to four questions in one prompt, through `AskUserQuestion` in Claude Code or as one message elsewhere. A question is left out when the survey or the request already settles it.
@@ -57,13 +59,14 @@ Scripts need Node 20 or later, and `reword.mjs` needs git 2.38 or later. The lan
 
 Ask in plain words: "unslop this README", "unslop the tests", "unslop the whole repo". Or name the skill: `/unslop-react src/components`.
 
-Every code skill follows the same contract:
+Every code skill follows the same fast-triage contract:
 
-1. Record a baseline (build, typecheck, lint, tests).
-2. Scan with the scripts, then read every file in scope for the tells no script can see.
-3. Fix in batches as behavior-preserving refactors, rechecking after each batch.
-4. List anything that changes public API, runtime behavior, or architecture as a proposal instead of applying it.
-5. Report fixed, proposed, and kept findings by tell id.
+1. Check `.unslop/waivers.md` and record a baseline (build, typecheck, lint, tests).
+2. Triage with `scan.mjs --summary` first, then inspect files with hits plus the highest-risk files (reading every file when the scope is small or an exhaustive audit is requested).
+3. Skip cold external downloads (`npx knip`, `npx jscpd`, `go run ...@latest`, `dotnet format`) and ledger/HTML ceremony on small standalone diffs unless requested.
+4. Fix in batches as behavior-preserving refactors, rechecking once after small diffs or per batch on large refactors.
+5. List anything that changes public API, runtime behavior, or architecture as a proposal instead of applying it.
+6. Report fixed, proposed, and kept findings by tell id.
 
 Documented repo standards (lint config, `.editorconfig`, `CONTRIBUTING.md`) override any tell, with one exception: `unslop-git` removes AI tool attribution (`Co-authored-by` trailers and "Generated with" footers) whatever the history does, and never adds it.
 
@@ -78,9 +81,17 @@ Every skill records what it changed, kept, or proposed in `.unslop/ledger.jsonl`
 
 `ledger.mjs start` records the commit a run begins from, and the report diffs against it. Starting a new run moves the previous ledger and report into `.unslop/history/`. The folder gets its own `.gitignore` and a line in `.git/info/exclude`, so it stays out of commits and out of lint and format runs (XO, ESLint, Prettier) without touching the project's `.gitignore`.
 
-### Silencing a hit
+### Silencing a hit and standing waivers
 
-The scanners skip a line containing `unslop-ignore` and a file containing `unslop-ignore-file`. To leave out a whole area (a folder the project's `AGENTS.md` reserves for its owner, generated code), pass `--exclude <path>` to any scanner or to `detect.mjs`. Agent tooling folders (`.claude/`, `.agents/`, `.cursor/`) are never scanned as project code. The text scanner also skips changelogs (`CHANGELOG`, `HISTORY`, `RELEASE_NOTES`) on a directory walk, since release tooling writes those; naming one explicitly scans it.
+The scanners skip a line containing `unslop-ignore` and a file containing `unslop-ignore-file`. For project-wide standing waivers that survive across runs:
+
+- **`.unslop/config.json`** (read automatically by `scan.mjs` and `detect.mjs`; pass `--no-config` to bypass):
+  ```json
+  { "ignoreRules": ["ui-24", "ts-27"], "ignorePaths": ["src/legacy"] }
+  ```
+- **`.unslop/waivers.md`**: human-readable accepted design or architecture decisions that skills read before flagging. Both files are whitelisted in `.unslop/.gitignore` so you can commit them while keeping `ledger.jsonl` and `report.html` ignored.
+
+To leave out an area on a single run, pass `--exclude <path>` to any scanner or to `detect.mjs`. Agent tooling folders (`.claude/`, `.agents/`, `.cursor/`) are never scanned as project code. The text scanner also skips changelogs (`CHANGELOG`, `HISTORY`, `RELEASE_NOTES`) on a directory walk, since release tooling writes those; naming one explicitly scans it.
 
 ### Commit-message hook
 

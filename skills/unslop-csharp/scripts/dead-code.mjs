@@ -48,7 +48,7 @@ for (const line of output.split("\n")) {
   const key = `${m[1]}:${m[2]}:${m[3]}:${m[4]}`;
   if (seen.has(key)) continue;
   seen.add(key);
-  rows.push({ file: relative(process.cwd(), m[1]), line: Number(m[2]), id: m[3], message: m[4] });
+  rows.push({ file: relative(process.cwd(), m[1]).split("\\").join("/"), line: Number(m[2]), id: m[3], message: m[4] });
 }
 rows.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 

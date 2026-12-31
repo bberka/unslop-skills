@@ -11,21 +11,23 @@ The rewrite changes how the text says things and keeps what it says: every fact,
 
 ## Workflow
 
-1. **Scope.** Use the pasted text or the files the user named. If another skill invoked this one, use the scope it passed. For "the docs" or "the repo", scan the directory: the scanner limits itself to `.md`, `.mdx`, `.txt`, `.rst`, and `.adoc` files, skips dependency and build folders, and skips changelogs (release tooling writes those; name one explicitly to scan it). Done when you have a file list or the pasted text. When the scope is a diff (a PR, a branch, or uncommitted work), run the scanners with `--diff=<base>` and fix only the lines the diff changed, as `unslop-diff` describes. If the scope holds no prose (no files the scanner covers, and no comments or strings the user pointed at), report "nothing in scope" and stop.
-2. **Load the tells.** Read [TELLS.md](TELLS.md) in full. Every tell applies on every run.
-3. **Scan.** Run `node scripts/scan.mjs <paths>`. For pasted text, write it to a temp `.md` file first. The scanner only finds lexical tells (marked **(L)**). Next, read every paragraph for the tells it can't see: `text-4`, `-6`, `-13`, `-14`, `-21`, `-22`, `-23`, `-24`, `-29`, `-40`. Done when every paragraph has been read and every hit has a verdict: a tell to fix, or a deliberate keep you can name (a quotation, a term of art like `robust` in statistics, a product name).
-4. **Rewrite.** Work one paragraph at a time.
+1. **Scope and waivers.** Use the pasted text or the files the user named. If another skill invoked this one, use the scope it passed. Read `.unslop/waivers.md` if present (`.unslop/config.json` is applied by `scan.mjs`). For "the docs" or "the repo", scan the directory: the scanner covers `.md`, `.mdx`, `.txt`, `.rst`, and `.adoc`, skips dependency/build folders, and skips changelogs unless named explicitly. When the scope is a diff, run scanners with `--diff=<base>` and fix only changed lines. If the scope holds no prose, report "nothing in scope" and stop.
+2. **Scan and triage first.**
+   - Run `node scripts/scan.mjs --summary <paths>` (with `--diff=<base>` on a diff) for large doc trees, then `node scripts/scan.mjs <paths>` on files with hits. For pasted text, write it to a temp `.md` file first.
+   - Read [TELLS.md](TELLS.md) for the tell families that hit and the non-lexical tells (`text-4`, `-6`, `-13`, `-14`, `-21`, `-22`, `-23`, `-24`, `-29`, `-40`).
+   - Read every paragraph of the hit files (and all files when scope ≤15 files or exhaustive audit was asked) to judge each hit as a fix or a deliberate keep (quotation, term of art like `robust` in statistics, product name).
+3. **Rewrite.** Work one paragraph at a time.
    - Apply each tell's fix. When a fix needs a fact you don't have (a benchmark for `text-6`, a source for `text-3`), list it as an open question. Keep the original claim out of the rewrite until it is answered.
    - Subtract only. The rewrite adds no warmth, joke, opinion, example, or first-person detail the source lacks, and it does not get longer.
-   - Don't trade a tell for its neighbor: an em dash for a semicolon or a colon reveal, "leverage" for "harness", three hedges for a certainty the author never claimed, a cut triad for staccato fragments. Read the new sentence against TELLS.md before moving on.
+   - Don't trade a tell for its neighbor: an em dash for a semicolon or a colon reveal, "leverage" for "harness", three hedges for a certainty the author never claimed, a cut triad for staccato fragments.
    - Keep what is doing work. A hedge stays where the doubt is real, a disagreement or refusal keeps its force, and warnings, legal text, and steps whose order matters stay as literal as they were.
    - Leave code blocks, inline code, front matter, link targets, and quoted material byte-for-byte.
-   - In Markdown, changing a heading's case keeps its anchor, but rewording it breaks inbound links. Search the repo for `#anchor` links before you reword a heading.
-5. **Verify.** Run the scanner again. Done when every remaining hit is one of the keeps named in step 3, and every fact, number, and link from the original still appears in the rewrite. `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
+   - In Markdown, changing a heading's case keeps its anchor, but rewording it breaks inbound links. Search the repo for `#anchor` links before rewording a heading.
+4. **Verify.** Run `scan.mjs` again. Every remaining hit is a named keep, and every fact, number, and link from the original still appears. If a ledger was used, `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
 
 ## Ledger
 
-Unless another skill invoked this one, run `node scripts/ledger.mjs start` before the first change. It records the starting commit, which the report diffs against, and archives any earlier run. Record every change, keep, and proposal in batches: after each fix batch (and once for the keeps and proposals), write all its entries in one call, one JSON line per entry (`--help` lists the fields):
+Skip the ledger on pasted text or small standalone diffs (≤5 changed files) unless another skill started one or the user asked for `.unslop/report.html`. Otherwise start with `node scripts/ledger.mjs start` (unless invoked by another skill) and record batches via `ledger.mjs import`:
 
 ```
 node scripts/ledger.mjs import - --skill unslop-text <<'EOF'
@@ -34,7 +36,7 @@ node scripts/ledger.mjs import - --skill unslop-text <<'EOF'
 EOF
 ```
 
-Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`. The first five need `evidence`: the command or check that showed the change was safe. One mechanical fix repeated in one file shares an entry with `count`. An invalid entry rejects the whole batch with its number, so fix it and resend the batch. Unless another skill invoked this one, finish with `node scripts/report.mjs` and give the user the path to `.unslop/report.html`. It shows every change with its reason, evidence, and diff, and lists any changed file that has no entry. When the user or the invoking skill asks for a report only, record each finding as `propose` with its fix in `what`, change no file, skip the fix and verify steps, and pass the same instruction to any skill this one invokes.
+Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`; the first five need `evidence`. In report-only mode, record findings as `propose` and change no file. When a ledger was used and this skill was invoked directly, finish with `node scripts/report.mjs`.
 
 ## Report
 

@@ -200,3 +200,18 @@ test("all detect.mjs accepts the flags its own answers map to", () => {
   assert.deepEqual(planned(out), ["unslop-text"]);
   assert.equal(out.detected.text.files, 2, "docs/guide.md and AGENTS.md");
 });
+
+test("all detect.mjs emits parallel waves and honors .unslop/config.json ignorePaths", () => {
+  const { dir, put } = mixedRepo();
+  const out = detect([], dir);
+  assert.deepEqual(out.waves, [
+    ["unslop-tests", "unslop-typescript", "unslop-csharp", "unslop-text"],
+    ["unslop-git"],
+  ]);
+  assert.equal(typeof out.detected.ui.unslopAnything, "boolean");
+
+  put(".unslop/config.json", JSON.stringify({ ignorePaths: ["api", "docs"] }));
+  const filtered = detect([], dir);
+  assert.deepEqual(planned(filtered), ["unslop-tests", "unslop-typescript", "unslop-git"]);
+  assert.deepEqual(planned(detect(["--no-config"], dir)), ["unslop-tests", "unslop-typescript", "unslop-csharp", "unslop-text", "unslop-git"]);
+});

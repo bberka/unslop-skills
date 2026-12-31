@@ -1,6 +1,7 @@
 ---
 name: unslop-tests
 description: "Audits a test suite and deletes, merges, or rewrites tests that can't catch bugs: tautologies, assertion-free tests, mock echoes, duplicates, stale skips, sleeps, snapshot sprawl. Use when the user asks to unslop, prune, dedupe, or clean up tests, or to find useless, redundant, or flaky tests in any language."
+disable-model-invocation: true
 ---
 
 # Unslop tests
@@ -11,32 +12,34 @@ A test earns its place by going **red** when the behavior it names breaks. Slop 
 - They go red for the wrong reason: coupled to the implementation, or dependent on timing.
 - They repeat a stronger test.
 
-Each tell has a stable id (`tests-4`) in [TELLS.md](TELLS.md). Test code in every language is this skill's scope, including the C# test projects that `unslop-csharp` hands over and the `_test.go` files that `unslop-go` leaves alone.
+Each tell has a stable id (`tests-4`) in [TELLS.md](TELLS.md). Test code in every language is this skill's scope, including the C# test projects that `unslop-csharp` hands over and the `_test.go` files that `unslop-go` leaves alone. `.unslop/waivers.md` and repo conventions override any tell.
 
-The **mutation check** settles any doubt. Break the code under test the way the test claims to guard against: flip a condition, return a constant, drop a call. Then run that one test. If it stays green, it can't go red. Revert the mutation every time.
+The **mutation check** settles any genuine doubt. Break the code under test the way the test claims to guard against (flip a condition, return a constant, drop a call) and run that single test. If it stays green, it can't go red. Revert the mutation every time.
 
 ## Workflow
 
-1. **Scope and baseline.** The scope is the paths the user named or the invoking skill passed; otherwise, the whole suite. If the scope holds no test files, report "nothing in scope" and stop. When the scope is a diff (a PR, a branch, or uncommitted work), run the scanners with `--diff=<base>` and fix only the lines the diff changed, as `unslop-diff` describes. Reuse the baseline the invoking skill passed. Otherwise, from a clean worktree, find the test command (`package.json` scripts, `dotnet test`, `pytest`, `go test ./...`), run the full suite, and record the passed, failed, and skipped counts and the runtime. Record coverage only if the project already has it configured. Done when the numbers are written down. Tests that already fail are reported, not fixed.
-2. **Load the tells.** Read [TELLS.md](TELLS.md) in full.
-3. **Scan.** Run `node scripts/scan.mjs <test-paths>`. It parses each test body (`it`/`test` calls, `[Fact]`/`[Theory]`/`[Test]`/`[TestMethod]` methods, pytest functions, Go `Test*` functions) and counts a call to a same-file helper that asserts as an assertion, so a `tests-2` or `tests-3` hit on a test that only calls a helper from another file or package is a keep once you have read that helper. Then read every test file in scope, including files with no hits, and give each test a verdict (keep, rewrite, merge, or delete) with the tell id behind it. Look for duplicates (`tests-10`) by comparing the tests that target the same unit. Done when every test in scope has a verdict.
-4. **Confirm with mutations.** Run the mutation check on every delete or rewrite candidate whose uselessness isn't self-evident from the code. A test that goes red keeps its place; fix only its other tells. Done when every candidate has a verdict backed by a tell that is evident in the code or by a mutation result, and `git diff` shows no source changes left over.
-5. **Apply.**
+1. **Scope, waivers, and baseline.** The scope is the paths the user named or the invoking skill passed; otherwise, the whole suite. If the scope holds no test files, report "nothing in scope" and stop. Read `.unslop/waivers.md` if present (`.unslop/config.json` is applied by `scan.mjs`). When the scope is a diff, run scanners with `--diff=<base>` and fix only changed lines. Reuse the baseline the invoking skill passed; otherwise run the test suite from a clean worktree and record passed/failed/skipped counts and runtime (report pre-existing failures, don't fix them).
+2. **Scan and triage first.**
+   - Run `node scripts/scan.mjs --summary <test-paths>` (with `--diff=<base>` on a diff), then full `scan.mjs` on files with hits. It parses test bodies (`it`/`test`, `[Fact]`/`[Theory]`/`[Test]`/`[TestMethod]`, pytest, Go `Test*`) and recognizes same-file assertion helpers; a `tests-2`/`tests-3` hit on a test that calls an external assertion helper is a keep once verified.
+   - Read [TELLS.md](TELLS.md) for the tell families that hit and non-lexical tells (`tests-4`, `tests-6`, `tests-10`).
+   - Inspect files with hits plus the largest test files and test files targeting the same unit (for `tests-10` duplicates); skip zero-hit small test files on large suites (>15 files) unless exhaustive audit was asked. Give each inspected test a verdict (keep, rewrite, merge, or delete) with its tell id.
+3. **Confirm ambiguous cases with mutations.** Run the mutation check only on delete or rewrite candidates whose uselessness isn't self-evident from reading the code (skip mutation checks for obvious tautologies, assertion-free tests, and pure duplicates). Revert every mutation and verify `git diff` leaves no production code modified.
+4. **Apply.**
    - Delete what can't go red.
    - Merge copy-pasted variants into a table-driven test.
-   - Rewrite sleeps with fake timers or by waiting on the condition.
+   - Rewrite sleeps with fake timers or condition waits.
    - Rewrite implementation-coupled tests through the public interface.
-   - Skipped tests: unskip the ones that pass and delete the ones whose subject is gone. Ask the user about the rest, since a skip can mark a known bug.
-6. **Verify.** The suite is green. Every deletion is in the ledger. The skipped count went down, or each remaining skip has a linked issue. Report the coverage delta when coverage is configured; a drop from deleting padding (`tests-6`) is expected, so say so. `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
+   - Skipped tests: unskip ones that pass, delete ones whose subject is gone, and ask the user about the rest.
+5. **Verify.** Run the test suite once after edits (or per batch on large suites). The suite is green, skipped count went down (or remaining skips have linked issues), and any coverage drop from deleting padding (`tests-6`) is noted. If a ledger was used, `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
 
 ## Rules
 
 - Test code is the scope. When a fix seems to need a production-code change (a seam for a clock, an injectable client), list it as a proposal.
-- Repo conventions override tells. A style guide that mandates AAA comments keeps them.
+- Repo conventions and `.unslop/waivers.md` override tells. A style guide that mandates AAA comments keeps them.
 
 ## Ledger
 
-Unless another skill invoked this one, run `node scripts/ledger.mjs start` before the first change. It records the starting commit, which the report diffs against, and archives any earlier run. Record every change, keep, and proposal in batches: after each fix batch (and once for the keeps and proposals), write all its entries in one call, one JSON line per entry (`--help` lists the fields):
+Skip the ledger on small standalone diffs (≤5 changed files) unless another skill started one or the user asked for `.unslop/report.html`. Otherwise start with `node scripts/ledger.mjs start` (unless invoked by another skill) and record batches via `ledger.mjs import`:
 
 ```
 node scripts/ledger.mjs import - --skill unslop-tests <<'EOF'
@@ -45,7 +48,7 @@ node scripts/ledger.mjs import - --skill unslop-tests <<'EOF'
 EOF
 ```
 
-Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`. The first five need `evidence`: the command or check that showed the change was safe. One mechanical fix repeated in one file shares an entry with `count`. An invalid entry rejects the whole batch with its number, so fix it and resend the batch. Unless another skill invoked this one, finish with `node scripts/report.mjs` and give the user the path to `.unslop/report.html`. It shows every change with its reason, evidence, and diff, and lists any changed file that has no entry. When the user or the invoking skill asks for a report only, record each finding as `propose` with its fix in `what`, change no file, skip the fix and verify steps, and pass the same instruction to any skill this one invokes.
+Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`; the first five need `evidence`. In report-only mode, record findings as `propose` and change no file. When a ledger was used and this skill was invoked directly, finish with `node scripts/report.mjs`.
 
 ## Report
 
