@@ -22,11 +22,13 @@
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, resolve, relative, dirname, posix } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const fail = (message) => { console.error(`detect: ${message}`); process.exit(2); };
 const args = process.argv.slice(2);
 const asking = args.includes("--questions");
 const json = asking || args.includes("--json");
+const noConfig = args.includes("--no-config");
 const changedArg = args.find((a) => a === "--changed" || a.startsWith("--changed="));
 const paths = [];
 const excludeArgs = [];
@@ -99,7 +101,19 @@ if (isGit) {
 const rel = (p) => relative(root, p).split("\\").join("/");
 const scopePaths = paths.map(rel).filter((p) => p !== "");
 const mode = changedArg ? "changed" : scopePaths.length ? "paths" : "repo";
-const excludePaths = excludeArgs.map(rel);
+const configIgnorePaths = [];
+if (!noConfig) {
+  const cfgPath = join(root, ".unslop", "config.json");
+  if (existsSync(cfgPath)) {
+    try {
+      const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+      if (Array.isArray(raw.ignorePaths)) {
+        for (const p of raw.ignorePaths) configIgnorePaths.push(resolve(root, String(p)));
+      }
+    } catch {}
+  }
+}
+const excludePaths = [...new Set([...excludeArgs, ...configIgnorePaths].map(rel))];
 const under = (f, p) => p === "" || f === p || f.startsWith(`${p}/`);
 const inScope = (f) => (scopePaths.length === 0 || scopePaths.some((p) => under(f, p))) && !excludePaths.some((p) => under(f, p));
 
@@ -211,6 +225,14 @@ if (!isGit) {
   if (commits > 0) plan[plan.length - 1].range = range;
 }
 
+const skillsRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const hasUnslopAnything = existsSync(join(skillsRoot, "unslop-anything", "SKILL.md"));
+
+const waves = [];
+const parallelPass = plan.filter((p) => p.skill !== "unslop-git").map((p) => p.skill);
+if (parallelPass.length) waves.push(parallelPass);
+if (plan.some((p) => p.skill === "unslop-git")) waves.push(["unslop-git"]);
+
 const scope = { mode, paths: scopePaths, excluded: excludePaths, base, files: files.length };
 const detected = {
   tests: { files: tests.length },
@@ -219,7 +241,7 @@ const detected = {
   csharp: { files: sourceCs.length, projects: count(files, /\.(?:csproj|sln|slnx)$/i) },
   go: { files: sourceGo.length, modules: count(files, /(?:^|\/)go\.mod$/) },
   rust: { files: sourceRs.length, crates: count(files, /(?:^|\/)Cargo\.toml$/) },
-  ui: { files: uiFiles.length, byExt: byExt(uiFiles, ["css", "scss", "less", "html", "vue", "svelte", "astro", "razor", "cshtml", "tsx", "jsx"]) },
+  ui: { files: uiFiles.length, byExt: byExt(uiFiles, ["css", "scss", "less", "html", "vue", "svelte", "astro", "razor", "cshtml", "tsx", "jsx"]), unslopAnything: hasUnslopAnything },
   text: { files: docs.length },
   git: { repo: isGit, branch, defaultBranch },
 };
@@ -227,7 +249,7 @@ const detected = {
 if (asking) {
   console.log(JSON.stringify(survey(), null, 2));
 } else if (json) {
-  console.log(JSON.stringify({ root, scope, detected, plan, skipped }, null, 2));
+  console.log(JSON.stringify({ root, scope, detected, plan, waves, skipped }, null, 2));
 } else {
   const scopeLine = mode === "repo" ? "whole repo" : mode === "changed" ? `changes against ${base}${scopePaths.length ? ` under ${scopePaths.join(", ")}` : ""}` : scopePaths.join(", ");
   console.log(`Project: ${root}`);
@@ -240,11 +262,15 @@ if (asking) {
   console.log(`  csharp      ${sourceCs.length} source files, ${detected.csharp.projects} project/solution files`);
   console.log(`  go          ${sourceGo.length} source files, ${detected.go.modules} modules`);
   console.log(`  rust        ${sourceRs.length} source files, ${detected.rust.crates} crates`);
-  console.log(`  ui          ${uiFiles.length} files ${JSON.stringify(detected.ui.byExt)}`);
+  console.log(`  ui          ${uiFiles.length} files ${JSON.stringify(detected.ui.byExt)}${hasUnslopAnything ? " (unslop-anything installed)" : ""}`);
   console.log(`  text        ${docs.length} docs`);
   console.log("\nRun order:");
   plan.forEach((p, i) => console.log(`  ${i + 1}. ${p.skill.padEnd(18)} ${p.why}`));
   if (!plan.length) console.log("  nothing to unslop in this scope");
+  if (waves.length && waves[0].length > 1) {
+    console.log("\nParallel waves (disjoint file scopes):");
+    waves.forEach((w, i) => console.log(`  Wave ${i + 1}: ${w.join(", ")}`));
+  }
   console.log("\nSkipped:");
   skipped.forEach((s) => console.log(`  - ${s.skill.padEnd(18)} ${s.reason}`));
 }

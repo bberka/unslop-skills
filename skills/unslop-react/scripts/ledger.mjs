@@ -80,7 +80,7 @@ function ensureExcluded() {
   const own = join(root, ".unslop", ".gitignore");
   if (!existsSync(own)) {
     mkdirSync(dirname(own), { recursive: true });
-    writeFileSync(own, "# unslop run output: the ledger and report are never committed or linted\n*\n");
+    writeFileSync(own, "# unslop run output: the ledger and report are never committed or linted\n*\n!config.json\n!waivers.md\n");
   }
   const exclude = git("rev-parse", "--git-path", "info/exclude");
   if (!exclude) return;

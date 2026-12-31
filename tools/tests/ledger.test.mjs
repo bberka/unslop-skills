@@ -36,7 +36,10 @@ test("ledger.mjs records entries, keeps .unslop/ out of git, and rejects entries
   assert.equal(entry.line, 4);
   assert.equal(records(dir).length, 2, "rejected entries were not written");
   assert.match(readFileSync(join(dir, ".git", "info", "exclude"), "utf8"), /^\.unslop\/$/m);
-  assert.match(readFileSync(join(dir, ".unslop", ".gitignore"), "utf8"), /^\*$/m, "linters read .gitignore files, not info/exclude");
+  const gitignore = readFileSync(join(dir, ".unslop", ".gitignore"), "utf8");
+  assert.match(gitignore, /^\*$/m, "linters read .gitignore files, not info/exclude");
+  assert.match(gitignore, /^!config\.json$/m, "standing waivers stay committable");
+  assert.match(gitignore, /^!waivers\.md$/m, "standing waivers stay committable");
   assert.equal(git("status", "--porcelain"), "");
 });
 

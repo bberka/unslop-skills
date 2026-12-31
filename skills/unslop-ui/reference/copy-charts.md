@@ -1,0 +1,25 @@
+<!-- unslop-ignore-file -->
+# UI copy, state, and chart tells
+
+Fixes, like `ui-20`: cut or shorten without asking. Deleting is the default; where a fix rewrites, follow "Cut first, write little" in `SKILL.md`. See `../EXAMPLES.md` when unsure how far to cut.
+
+## Copy and state tells
+
+Labels, buttons, tabs, table headers, and badges are fragments by design ("Last 30 days"); the sentence rules of `unslop-text` apply only to full sentences such as hero copy, descriptions, empty states, and errors.
+
+- **ui-44 Subtitle reflex.** A subtitle under every heading, a line above the H1, or a blurb under every item of a menu, dropdown, or card list ("Greenland / Discover majestic ice fjords"). Fix: keep a subtitle only when it states a fact the heading doesn't; "Analytics / Understand your data better" loses the second line. Keep item blurbs only when the names alone can't tell the items apart (plan tiers, settings), and then only on the items that need them.
+- **ui-45 Botsplaining.** Captions, helper text, and descriptions that narrate what the element visibly does: "Click the button below to get started", "This card shows your recent activity". Fix: delete. Empty states, errors, and confirmations of destructive actions stay, edited to one or two plain sentences that say what happened and what to do next, without "Oops!" or an exclamation mark ("No projects. Create a project to see it here.").
+- **ui-46 Leaked design notes.** Text about how the screen works or why it was built that way: long parentheticals, "(updates in real time)", "(powered by AI)", a sentence explaining the layout. Fix: delete it, or move it to a tooltip when a user would actually look for it.
+- **ui-47 Labeling everything.** A label that repeats the placeholder, the icon, the button text, or the section heading. Fix: one cue per element. In a form the visible label stays, tied to its input; a placeholder that repeats it goes (one that shows a format, "name@company.com", stays), and so does helper text that restates the label or the field's obvious purpose ("We'll use this email to contact you"). A constraint the user can't guess ("At least 12 characters") stays. A search field with a magnifier icon takes a placeholder or a label, not both.
+- **ui-48 Staccato and empty slogans.** "One. Big. Thing.", "Built different.", "Ship faster. Think less." Fix: one sentence that names the thing and what it does, in words the page already uses, or delete.
+- **ui-49 Status dots without state (L).** Small colored or pinging dots (`h-2 w-2 rounded-full bg-green-500`, `animate-ping`) beside text, saying "live" or "online" when nothing is bound to them. The scanner reports small round elements and pings; a pulsing element is `ui-11`, and a pulsing loading skeleton is neither. Fix: keep a dot only when it passes the real-state test (`ui-22`), and give it an `aria-label`; otherwise remove it with any "Live" word next to it.
+
+## Chart tells
+
+They change the words and the scaffolding of a chart, never its type, data, or series colors.
+
+- **ui-50 Chart titles that name the chart type (L).** "Bar chart of monthly revenue", "Line graph showing signups". Fix: name the quantity ("Monthly revenue"). When the data is fixed (a report, a static figure) the title can state the finding instead ("Revenue doubled since March"); a chart fed by live data keeps the neutral title, because a finding goes stale.
+- **ui-51 Reading instructions (L).** Captions that explain how to read the chart: "Each bar represents one month", "Hover over a point to see the value". Fix: delete. The scanner reports one per line.
+- **ui-52 Saying it twice.** One quantity with several encodings: a bar, a value printed on it, a gridline at its height, and an axis tick all giving the same number; a KPI with an arrow, a percent, the word "up", and a sentence under it ("Revenue grew 12% compared to last month"). Fix: one encoding per job. Axis and gridlines show shape; a printed value goes on the number that matters (often the last point or the maximum). A KPI keeps its figure, one direction cue, and its baseline ("▲ 12% vs last month").
+- **ui-53 Chart scaffolding (L).** A frame around the plot area, dark or thick gridlines, minor ticks, heavy axis borders, 3D, drop shadows and glows on marks, a fill behind the plot. The scanner reads chart configs in `.js`, `.ts`, and `.py` files as well as markup: `drop-shadow`, `shadowBlur`, `minor:` ticks, and `border` or `grid` widths of 1.5 or more. Fix: delete it, or make what must stay (a few gridlines, one baseline) a light-gray hairline. Data on top, labels next, scaffolding faintest.
+- **ui-54 Legend where a direct label works (L).** A legend box that makes the reader match colors to names when the name could sit at the end of the line or beside the bar. The scanner reports enabled legends (`legend: { display: true }`, `<Legend>`, `ax.legend()`). Fix: label each series directly, ideally with its latest value ("This year 1,150"), and drop the legend. Keep a legend for more than four series or marks too close to label.

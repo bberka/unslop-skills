@@ -1,45 +1,44 @@
 ---
 name: unslop-react
-description: "Finds and removes AI slop in React code: near-duplicate components, effects for derived state, props copied into state, boolean soup, memo theater, god components. Then runs unslop-ui. Use when the user asks to unslop, dedupe, or clean up React components, hooks, or a React or Next.js codebase."
+description: "Finds and removes AI slop in React code: near-duplicate components, effects for derived state, props copied into state, boolean soup, memo theater, god components. Then runs unslop-ui or unslop-anything. Use when the user asks to unslop, dedupe, or clean up React components, hooks, or a React or Next.js codebase."
+disable-model-invocation: true
 ---
 
 # Unslop React
 
 React slop comes in two kinds. The first is code that fights the framework: effects that recompute what render could compute, state that copies props, memoization nobody measured. The second is components generated one at a time, so the codebase ends up with five buttons and three modals that each almost match. Apply the **deletion test**: if removing or merging it changes no behavior, it is slop.
 
-Each tell has a stable id (`react-9`) in [TELLS.md](TELLS.md). Fixes are **refactors**: behavior and public props stay identical, and checks stay green. Documented repo standards override any tell.
+Each tell has a stable id (`react-9`) in [TELLS.md](TELLS.md). Fixes are **refactors**: behavior and public props stay identical, and checks stay green. Documented repo standards and `.unslop/waivers.md` override any tell.
 
 ## Workflow
 
-1. **Scope and baseline.** Use the scope the user named or the invoking skill passed. If `unslop-typescript` invoked this skill, reuse its baseline. Otherwise ask for scope (this branch's changes or the whole repo), then record typecheck, lint, and test results from a clean worktree. If the scope holds no React code (no `.jsx` or `.tsx` files and no modules importing `react`), report "nothing in scope" and stop. When the scope is a diff (a PR, a branch, or uncommitted work), run the scanners with `--diff=<base>` and fix only the lines the diff changed, as `unslop-diff` describes.
-2. **Load the tells.** Read [TELLS.md](TELLS.md) in full.
-3. **Learn the project's patterns.** The right fix depends on them. Find out:
-   - The React version. React 19 passes `ref` as a prop, so `forwardRef` is not needed.
-   - The data layer (TanStack Query, SWR, server components, loaders).
-   - The class helper (`cn`, `clsx`, `cva`, `tv`).
-   - Whether React Compiler is on (`babel-plugin-react-compiler`, `reactCompiler` in the Next config).
-   - The design-system folder.
-
-   Done when you can name each one, or state that it is absent.
-4. **Inventory and scan.**
-   - Run `node scripts/inventory.mjs <paths>`. It lists components by size, groups the ones sharing a role suffix (`PrimaryButton`, `SubmitButton`), and shows names defined twice and the design-system folders. `--json` lists every member of a group.
-   - Run `node scripts/scan.mjs <paths>` for lexical tells.
-   - Run `npx jscpd --min-tokens 40 --format "tsx,jsx" --similarity <paths>`. The token clones are copy-pasted JSX; the `similar` clones are components that differ only in names and literals. It respects `.gitignore` by default.
-5. **Judge duplicates.** For every inventory group and clone pair, open the members side by side and decide: merge into one component with variants, replace with the design-system component, or keep (with the behavioral difference that justifies it). Then read every component in scope for the tells no tool sees: `react-3`, `-6`, `-9`, `-13` to `-16`. Done when every group and every hit has a verdict.
-6. **Fix in batches,** with the smallest blast radius first:
+1. **Scope, waivers, and baseline.** Use the scope the user named or the invoking skill passed. Read `.unslop/waivers.md` if present (`.unslop/config.json` is applied by `scan.mjs`). If `unslop-typescript` invoked this skill, reuse its baseline. Otherwise ask for scope (this branch's changes or the whole repo), then record typecheck, lint, and test results from a clean worktree. If the scope holds no React code (no `.jsx` or `.tsx` files and no modules importing `react`), report "nothing in scope" and stop. When the scope is a diff, run scanners with `--diff=<base>` and fix only changed lines.
+2. **Learn the project's patterns** (quick check of `package.json` / config):
+   - React version (React 19 passes `ref` as a prop, no `forwardRef` needed).
+   - Data layer (TanStack Query, SWR, server components, loaders), class helper (`cn`, `clsx`, `cva`, `tv`), React Compiler, and design-system folder.
+3. **Inventory and scan first.**
+   - Run `node scripts/scan.mjs --summary <paths>` (with `--diff=<base>` on a diff), then full `scan.mjs` on files with hits.
+   - Run `node scripts/inventory.mjs <paths>` on non-diff scopes (or when new components were added in a diff) to list components by size, group shared role suffixes, and find duplicate names.
+   - Skip cold `npx jscpd` downloads on small diffs (≤10 changed files) unless already installed or requested; on full passes run `npx jscpd --min-tokens 40 --format "tsx,jsx" --similarity <paths>`.
+   - Read [TELLS.md](TELLS.md) for the tell families that hit and the non-lexical tells (`react-3`, `-6`, `-9`, `-13` to `-16`).
+4. **Judge duplicates and hotspots.** Open inventory duplicate groups and clone pairs side by side (merge into variants, replace with design-system component, or keep with a behavioral reason). Inspect hit files and top-sized components for non-lexical tells; skip zero-hit small files on large scopes (>15 files) unless exhaustive audit was asked.
+5. **Fix in batches,** with the smallest blast radius first:
    1. JSX: `react-17` to `react-20`.
    2. State and effects: `react-1` to `react-7`.
    3. Memoization: `react-8`.
    4. Components: `react-9` to `react-16`.
 
-   To merge duplicates, keep the API of the most-used member, migrate every call site, and delete the rest. After each batch, run typecheck and tests. State and effect changes can shift render timing, so click through the affected screens when a browser is available.
-7. **Propose instead of fixing** anything that changes a shared component's public props across packages, swaps the data layer, or moves the client/server boundary. List these with the reason.
-8. **UI layer.** If the scope holds markup or styles, run the `unslop-ui` skill (sibling folder `../unslop-ui/`) on the same scope. A scope of hooks and logic alone has no UI layer.
-9. **Verify.** Checks match the baseline. Rerun the inventory and the scanner; the duplicate groups and hits that remain are justified keeps. `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
+   To merge duplicates, keep the API of the most-used member, migrate every call site, and delete the rest. On small diffs (≤5 files), run typecheck and tests once after all edits; on larger refactors, run them after each batch.
+6. **Propose instead of fixing** anything that changes a shared component's public props across packages, swaps the data layer, or moves the client/server boundary. List these with the reason.
+7. **UI layer.** If the scope holds markup or styles:
+   - For full UI/visual passes when `../unslop-anything/SKILL.md` is installed, hand off to `unslop-anything` (plus `unslop-ui` for tokens/charts/product tells if relevant).
+   - For `--diff=<base>` passes or when `unslop-anything` is absent, run `../unslop-ui/SKILL.md` on the same scope.
+   - A scope of hooks and logic alone has no UI layer.
+8. **Verify.** Checks match the baseline. Rerun `scan.mjs` (and `inventory.mjs` if components changed); remaining hits are justified keeps. If a ledger was used, `node scripts/report.mjs` lists no file under "Changed with no ledger entry".
 
 ## Ledger
 
-Unless another skill invoked this one, run `node scripts/ledger.mjs start` before the first change. It records the starting commit, which the report diffs against, and archives any earlier run. Record every change, keep, and proposal in batches: after each fix batch (and once for the keeps and proposals), write all its entries in one call, one JSON line per entry (`--help` lists the fields):
+Skip the ledger on small standalone diffs (≤5 changed files) unless another skill started one or the user asked for `.unslop/report.html`. Otherwise start with `node scripts/ledger.mjs start` (unless invoked by another skill) and record batches via `ledger.mjs import`:
 
 ```
 node scripts/ledger.mjs import - --skill unslop-react <<'EOF'
@@ -48,7 +47,7 @@ node scripts/ledger.mjs import - --skill unslop-react <<'EOF'
 EOF
 ```
 
-Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`. The first five need `evidence`: the command or check that showed the change was safe. One mechanical fix repeated in one file shares an entry with `count`. An invalid entry rejects the whole batch with its number, so fix it and resend the batch. Unless another skill invoked this one, finish with `node scripts/report.mjs` and give the user the path to `.unslop/report.html`. It shows every change with its reason, evidence, and diff, and lists any changed file that has no entry. When the user or the invoking skill asks for a report only, record each finding as `propose` with its fix in `what`, change no file, skip the fix and verify steps, and pass the same instruction to any skill this one invokes.
+Actions are `remove`, `delete-file`, `rewrite`, `merge`, `move`, `keep`, and `propose`; the first five need `evidence`. In report-only mode, record findings as `propose`, change no file, and pass report-only to any skill invoked. When a ledger was used and this skill was invoked directly, finish with `node scripts/report.mjs`.
 
 ## Report
 

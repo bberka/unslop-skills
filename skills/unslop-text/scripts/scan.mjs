@@ -3,18 +3,23 @@
 // Tell scanner. The source of truth is shared/scan.mjs; tools/sync.mjs copies it
 // into each skill's scripts/ folder. Edit the shared copy, then run `npm run sync`.
 //
-// Usage: node scan.mjs [--json] [--check] [--exclude <path>]... [--diff[=<base>]] [paths...]
+// Usage: node scan.mjs [--json] [--summary] [--check] [--no-config] [--exclude <path>]... [--diff[=<base>]] [paths...]
 //   Scans files with the rules in ./rules.mjs. Directories are walked (git-aware,
 //   skipping dependency, build, and agent-tooling folders) and filtered by each rule's
 //   `files` pattern; files named explicitly get every rule.
-//   --json     machine-readable output
-//   --check    exit 1 when anything is found (for hooks and CI)
-//   --exclude  skip a file or folder (repeatable), for areas the project puts off limits
-//   --diff     scan only what changed since the merge base with <base> (default: the default
-//              branch), counting committed, staged, unstaged, and untracked work. Findings are
-//              kept only on added or changed lines; a new file counts in full. A tell reported
-//              for a whole file (line 1) shows only when that line changed. --diff=HEAD covers
-//              uncommitted work alone.
+//   --json      machine-readable output
+//   --summary   ranked hotspots per file and tell breakdown (fast triage output)
+//   --check     exit 1 when anything is found (for hooks and CI)
+//   --no-config ignore .unslop/config.json waivers (ignoreRules, ignorePaths)
+//   --exclude   skip a file or folder (repeatable), for areas the project puts off limits
+//   --diff      scan only what changed since the merge base with <base> (default: the default
+//               branch), counting committed, staged, unstaged, and untracked work. Findings are
+//               kept only on added or changed lines; a new file counts in full. A tell reported
+//               for a whole file (line 1) shows only when that line changed. --diff=HEAD covers
+//               uncommitted work alone.
+//
+// Standing waivers live in <repo-root>/.unslop/config.json:
+//   { "ignoreRules": ["ui-24", "ts-27"], "ignorePaths": ["src/legacy"] }
 //
 // A line containing `unslop-ignore` is skipped; a file containing
 // `unslop-ignore-file` is skipped entirely.
@@ -46,7 +51,9 @@ const MAX_BYTES = 1_000_000;
 
 const args = process.argv.slice(2);
 const json = args.includes("--json");
+const summaryOnly = args.includes("--summary");
 const check = args.includes("--check");
+const noConfig = args.includes("--no-config");
 const excludes = [];
 const targets = [];
 let diffBase = null;
@@ -61,8 +68,35 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 if (targets.length === 0) targets.push(".");
-const excluded = (abs) => excludes.some((e) => abs === e || abs.startsWith(e.endsWith("/") ? e : `${e}/`));
+const norm = (p) => p.split("\\").join("/");
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+
+function loadConfig() {
+  if (noConfig) return { ignoreRules: new Set(), ignorePaths: [] };
+  let root = process.cwd();
+  try {
+    const top = execFileSync("git", ["rev-parse", "--show-toplevel"], { stdio: ["ignore", "pipe", "ignore"], encoding: "utf8" }).trim();
+    if (top) root = resolve(top);
+  } catch {}
+  const cfgPath = join(root, ".unslop", "config.json");
+  if (!existsSync(cfgPath)) return { ignoreRules: new Set(), ignorePaths: [] };
+  try {
+    const raw = JSON.parse(readFileSync(cfgPath, "utf8"));
+    const ignoreRules = new Set(Array.isArray(raw.ignoreRules) ? raw.ignoreRules.map(String) : []);
+    const ignorePaths = Array.isArray(raw.ignorePaths) ? raw.ignorePaths.map((p) => resolve(root, String(p))) : [];
+    return { ignoreRules, ignorePaths };
+  } catch {
+    return { ignoreRules: new Set(), ignorePaths: [] };
+  }
+}
+const config = loadConfig();
+for (const p of config.ignorePaths) excludes.push(p);
+
+const excludedNorm = excludes.map((e) => norm(real(e)).replace(/\/$/, ""));
+const excluded = (abs) => {
+  const n = norm(real(abs));
+  return excludedNorm.some((e) => n === e || n.startsWith(`${e}/`));
+};
 
 // --diff: changed line ranges per file, keyed by real path; "all" for an untracked file.
 function diffRanges(ref) {
@@ -172,6 +206,7 @@ function scanFile(path, explicit) {
   const rel = relative(process.cwd(), path) || path;
   const posixRel = rel.split("\\").join("/");
   const applicable = rules.filter((r) =>
+    !config.ignoreRules.has(r.id) &&
     (explicit || r.files.test(posixRel)) && !(r.exclude && r.exclude.test(posixRel)));
   if (applicable.length === 0) return;
 
@@ -229,7 +264,11 @@ function scanFile(path, explicit) {
   }
 }
 
-const underTarget = (abs) => targets.some((t) => { const r = real(t); return abs === r || abs.startsWith(`${r}/`); });
+const targetNorm = targets.map((t) => norm(real(t)).replace(/\/$/, ""));
+const underTarget = (abs) => {
+  const n = norm(real(abs));
+  return targetNorm.some((r) => n === r || n.startsWith(`${r}/`));
+};
 if (diff) {
   for (const [abs, lines] of diff.ranges) {
     if (lines !== "all" && lines.length === 0) continue;
@@ -258,6 +297,26 @@ if (json) {
   console.log(JSON.stringify(findings, null, 2));
 } else if (findings.length === 0) {
   console.log("No tells found.");
+} else if (summaryOnly) {
+  const byFile = new Map();
+  const counts = {};
+  for (const f of findings) {
+    counts[f.id] = (counts[f.id] ?? 0) + 1;
+    let entry = byFile.get(f.file);
+    if (!entry) { entry = { total: 0, tells: {} }; byFile.set(f.file, entry); }
+    entry.total++;
+    entry.tells[f.id] = (entry.tells[f.id] ?? 0) + 1;
+  }
+  const ranked = [...byFile.entries()].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0]));
+  for (const [file, info] of ranked) {
+    const breakdown = Object.entries(info.tells).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${id} x${n}`).join(", ");
+    console.log(`${String(info.total).padStart(4)}  ${file}  (${breakdown})`);
+  }
+  const summary = Object.entries(counts)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, n]) => `${id} x${n}`)
+    .join(", ");
+  console.log(`\n${findings.length} hits in ${byFile.size} files (${summary})${diff ? `, on lines changed since ${diff.base}` : ""}`);
 } else {
   for (const f of findings) {
     console.log(`${f.file}:${f.line}  ${f.id}  ${f.title}: "${f.match}"`);
